@@ -1,0 +1,10 @@
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# Build
+BackEnd/target/
+
+# Certificados gerados (hoje são criados em memória, mas versões antigas gravavam aqui)
+certificates/

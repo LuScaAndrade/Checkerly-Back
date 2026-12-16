@@ -7,6 +7,8 @@ spring:
 
 app:
   jwtSecret: ${JWT_KEY}
+  # Dados de exemplo na primeira execução (desligado por padrão)
+  seed-data: ${SEED_DATA:false}
 
 email:
   host: smtp.gmail.com

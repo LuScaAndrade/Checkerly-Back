@@ -7,107 +7,137 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 
 @Service
 public class EmailService {
+
+    /**
+     * Imagem de fundo do certificado, em src/main/resources.
+     * Se o arquivo não existir, é gerado um certificado simples com o nome do participante e do evento.
+     */
+    private static final String BACKGROUND_IMAGE = "certificado.jpg";
+
     @Autowired
     private JavaMailSender javaMailSender;
 
     public void sendEmail(EmailDTO emailDTO, String name, String eventName) {
-        String directoryPath = "certificates/event-1"; // Caminho relativo
-        File directory = new File(directoryPath);
-        if (!directory.exists()) {
-            directory.mkdirs(); // Cria os diretórios, se não existirem
-        }
+        String participantName = (name != null && !name.isBlank()) ? name : "Participante";
+        String event = (eventName != null && !eventName.isBlank()) ? eventName : "Evento";
 
-        String certificatePath = directoryPath + "/certificado.pdf"; // Caminho do PDF
         try {
-            createPdf(certificatePath); // Gera o PDF apenas com a imagem
-            sendEmailWithAttachment(emailDTO.email(), "Certificado de Comparecimento", certificatePath, name, eventName);
+            // O PDF é gerado em memória: nada é gravado em disco e requisições simultâneas não se misturam
+            byte[] certificate = createPdf(participantName, event);
+            sendEmailWithAttachment(emailDTO.email(), "Certificado de Comparecimento", certificate, participantName, event);
         } catch (IOException | MessagingException e) {
             e.printStackTrace();
         }
     }
 
-    private void createPdf(String path) throws IOException {
-        // Criação do documento PDF
-        PDDocument document = new PDDocument();
-        PDPage page = new PDPage(new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth())); // Página em paisagem
-        document.addPage(page);
+    private byte[] createPdf(String name, String eventName) throws IOException {
+        try (PDDocument document = new PDDocument();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 
-        // Carregar a imagem de fundo
-        PDImageXObject backgroundImage = PDImageXObject.createFromFile("C://Users/Lucas/Downloads/Certificado.jpg", document);
-//
-////        try (PDPageContentStream contentStream = new PDPageContentStream(document, page)) {
-////            // Ajusta a rotação da página para horizontal
-////            float pageWidth = page.getMediaBox().getHeight(); // Largura para orientação horizontal
-////            float pageHeight = page.getMediaBox().getWidth(); // Altura para orientação horizontal
-////            contentStream.saveGraphicsState();
-////            contentStream.transform(new Matrix(0, 1, -1, 0, pageWidth, 0)); // Rotaciona a página para desenhar corretamente
-////            // Desenha a imagem de fundo ajustada à página rotacionada
-////            contentStream.drawImage(backgroundImage, 0, 0, pageWidth, pageHeight);
-////            contentStream.restoreGraphicsState();
-////        }
-//
-//        // Dimensões da página e da imagem
-//        float pageWidth = page.getMediaBox().getWidth();
-//        float pageHeight = page.getMediaBox().getHeight();
-//        float imageWidth = backgroundImage.getWidth();
-//        float imageHeight = backgroundImage.getHeight();
-//
-//        // Calcular as coordenadas para centralizar a imagem
-//        float x = (pageWidth - imageWidth) / 4;
-//        float y = (pageHeight - imageHeight) / 4;
-//
-//        try (PDPageContentStream contentStream = new PDPageContentStream(document, page)) {
-//            // Desenha a imagem centralizada
-//            contentStream.drawImage(backgroundImage, x, y, imageWidth, imageHeight);
-//        }
-//
-//        // Salvar o documento
-//        document.save(path);
-//        document.close();
+            // Página A4 em paisagem
+            PDPage page = new PDPage(new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth()));
+            document.addPage(page);
 
-            // Dimensões da página e da imagem
             float pageWidth = page.getMediaBox().getWidth();
             float pageHeight = page.getMediaBox().getHeight();
-            float imageWidth = backgroundImage.getWidth();
-            float imageHeight = backgroundImage.getHeight();
 
-            // Calcular a escala para ajustar a imagem ao tamanho da página, mantendo as proporções
-            float scaleWidth = pageWidth / imageWidth;
-            float scaleHeight = pageHeight / imageHeight;
-            float scale = Math.min(scaleWidth, scaleHeight); // Usa a menor escala para evitar cortes
+            ClassPathResource background = new ClassPathResource(BACKGROUND_IMAGE);
 
-            // Dimensões escaladas da imagem
-            float scaledWidth = imageWidth * scale;
-            float scaledHeight = imageHeight * scale;
-
-            // Calcular as coordenadas para centralizar a imagem na página
-            float x = (pageWidth - scaledWidth) / 2;
-            float y = (pageHeight - scaledHeight) / 2;
-
-            // Desenhar a imagem na página centralizada e escalada
-            try (PDPageContentStream contentStream = new PDPageContentStream(document, page)) {
-                contentStream.drawImage(backgroundImage, x, y, scaledWidth, scaledHeight);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                if (background.exists()) {
+                    drawBackground(document, content, background, pageWidth, pageHeight);
+                } else {
+                    drawDefaultCertificate(content, pageWidth, pageHeight, name, eventName);
+                }
             }
 
-            // Salvar o documento
-            document.save(path);
-            document.close();
+            document.save(output);
+            return output.toByteArray();
+        }
+    }
+
+    private void drawBackground(PDDocument document, PDPageContentStream content, ClassPathResource background,
+                                float pageWidth, float pageHeight) throws IOException {
+        byte[] imageBytes;
+        try (InputStream input = background.getInputStream()) {
+            imageBytes = input.readAllBytes();
         }
 
-    private void sendEmailWithAttachment(String to, String subject, String pathToAttachment, String name, String eventName) throws MessagingException, IOException {
+        PDImageXObject image = PDImageXObject.createFromByteArray(document, imageBytes, BACKGROUND_IMAGE);
+
+        // Ajusta a imagem ao tamanho da página, mantendo as proporções, e centraliza
+        float scale = Math.min(pageWidth / image.getWidth(), pageHeight / image.getHeight());
+        float scaledWidth = image.getWidth() * scale;
+        float scaledHeight = image.getHeight() * scale;
+        float x = (pageWidth - scaledWidth) / 2;
+        float y = (pageHeight - scaledHeight) / 2;
+
+        content.drawImage(image, x, y, scaledWidth, scaledHeight);
+    }
+
+    private void drawDefaultCertificate(PDPageContentStream content, float pageWidth, float pageHeight,
+                                        String name, String eventName) throws IOException {
+        PDFont bold = PDType1Font.HELVETICA_BOLD;
+        PDFont regular = PDType1Font.HELVETICA;
+
+        // Moldura
+        content.setLineWidth(2f);
+        content.addRect(36, 36, pageWidth - 72, pageHeight - 72);
+        content.stroke();
+
+        drawCentered(content, bold, 30, "CERTIFICADO DE COMPARECIMENTO", pageWidth, pageHeight - 150);
+        drawCentered(content, regular, 16, "Certificamos que", pageWidth, pageHeight - 220);
+        drawCentered(content, bold, 26, name, pageWidth, pageHeight - 265);
+        drawCentered(content, regular, 16, "participou do evento", pageWidth, pageHeight - 310);
+        drawCentered(content, bold, 20, eventName, pageWidth, pageHeight - 350);
+    }
+
+    private void drawCentered(PDPageContentStream content, PDFont font, float size, String text,
+                              float pageWidth, float y) throws IOException {
+        String safeText = encodable(font, text);
+        float textWidth = font.getStringWidth(safeText) / 1000 * size;
+
+        content.beginText();
+        content.setFont(font, size);
+        content.newLineAtOffset((pageWidth - textWidth) / 2, y);
+        content.showText(safeText);
+        content.endText();
+    }
+
+    /**
+     * As fontes padrão do PDF aceitam acentos do português, mas não qualquer caractere.
+     * Se o texto tiver algum caractere não suportado, remove os acentos e mantém só ASCII.
+     */
+    private String encodable(PDFont font, String text) throws IOException {
+        try {
+            font.encode(text);
+            return text;
+        } catch (IllegalArgumentException e) {
+            String withoutAccents = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+            return withoutAccents.replaceAll("[^\\x20-\\x7E]", "");
+        }
+    }
+
+    private void sendEmailWithAttachment(String to, String subject, byte[] attachment, String name, String eventName)
+            throws MessagingException, IOException {
         MimeMessage message = javaMailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, true); // true indica que tem anexo
 
@@ -115,26 +145,13 @@ public class EmailService {
         helper.setSubject(subject);
         helper.setTo(to);
 
-        // Carregar o template do email
-        String template = loadEmailTemplate();
-
-        // Garantir que name e eventName não sejam nulos
-        String participantName = (name != null) ? name : "Participante";
-        String event = (eventName != null) ? eventName : "Evento";
-
-        template = template.replace("#nome", participantName)
-                .replace("#evento", event);
-
-        template = template.replace("#nome", name != null ? name : "Participante")
-                .replace("#evento", eventName != null ? eventName : "Evento");
+        String template = loadEmailTemplate()
+                .replace("#nome", name)
+                .replace("#evento", eventName);
 
         helper.setText(template, true);
+        helper.addAttachment("certificado.pdf", new ByteArrayResource(attachment), "application/pdf");
 
-        // Adiciona o anexo
-        File file = new File(pathToAttachment);
-        helper.addAttachment("certificado.pdf", file);
-
-        // Envia o e-mail
         javaMailSender.send(message);
     }
 

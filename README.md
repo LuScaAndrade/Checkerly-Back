@@ -27,7 +27,7 @@ A API é responsável por:
 - Confirmação de presença via QR Code, com envio do certificado
 - Geração de certificado em PDF (A4 paisagem)
 - Envio de e-mail em HTML com o certificado em anexo
-- Carga de dados de exemplo na primeira execução, quando o banco está vazio
+- Carga opcional de dados de exemplo para desenvolvimento (`SEED_DATA=true`)
 
 ## Tecnologias Utilizadas (Back-end)
 
@@ -58,9 +58,11 @@ A API é responsável por:
 
 Quando a presença do participante é confirmada, a API:
 
-1. Gera o certificado em **PDF** (A4 paisagem) a partir de uma imagem de fundo
+1. Gera o certificado em **PDF** (A4 paisagem), em memória, sem gravar arquivos no servidor
 2. Monta um e-mail em **HTML** a partir do template `template-email.html`, com o nome do participante e do evento
 3. Envia o e-mail com o certificado em anexo
+
+A arte do certificado fica em `BackEnd/src/main/resources/certificado.jpg`. Se esse arquivo não existir, a API gera um certificado simples, com moldura, o nome do participante e o nome do evento.
 
 ## Rotas da API
 
@@ -150,6 +152,7 @@ cd Checkerly-Back/BackEnd
 | `JWT_KEY` | Chave secreta usada para assinar os tokens JWT |
 | `EMAIL` | Endereço de e-mail que envia os certificados |
 | `EMAIL_KEY` | Senha de app do e-mail |
+| `SEED_DATA` | Opcional. Com `true`, cria participantes, um organizador e um evento de exemplo quando o banco está vazio (senha `1234`). Use só em desenvolvimento. |
 
 No Linux ou macOS:
 
